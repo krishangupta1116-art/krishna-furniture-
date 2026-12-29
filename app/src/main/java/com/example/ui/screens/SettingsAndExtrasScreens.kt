@@ -245,6 +245,7 @@ fun CustomersScreen(
 fun SettingsScreen(
     shop: ShopProfile,
     userEmail: String,
+    isCloudConfigured: Boolean = true,
     cloudSyncState: CloudSyncState,
     lastCloudSyncAt: Long?,
     onBack: () -> Unit,
@@ -308,7 +309,32 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Cloud Account & Auto Backup Card
+            // Cloud Account & Auto Backup Card (or clear offline notice if built without google-services.json)
+            if (!isCloudConfigured) {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = ForestGreenLight),
+                    border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            strings.cloudBackupTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = ForestGreen,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Offline mode active (this APK was built without google-services.json). All bills, stock, and customers are safely saved on your phone. Use Local JSON Backup below to keep backups.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
             val isSyncing = cloudSyncState is CloudSyncState.Syncing
             Card(
                 shape = RoundedCornerShape(18.dp),
@@ -450,6 +476,7 @@ fun SettingsScreen(
                         Text(strings.signOut)
                     }
                 }
+            }
             }
 
             // Language Card

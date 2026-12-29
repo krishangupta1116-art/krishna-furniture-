@@ -31,6 +31,7 @@ import com.example.util.AppLanguage
 import com.example.util.ExportUtils
 import com.example.util.Formatters
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -108,8 +109,21 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = AppDatabase.getInstance(application).furnitureDao()
     val repository = FurnitureRepository(dao)
     private val aiRepository = AiDesignRepository()
-    private val cloudSync = CloudSyncRepository(application, dao)
+    private val isFirebaseReady: Boolean = runCatching {
+        FirebaseApp.getApps(application).isNotEmpty()
+    }.getOrDefault(false)
+    private val cloudSync: CloudSyncRepository? = if (isFirebaseReady) {
+        runCatching { CloudSyncRepository(application, dao) }.getOrNull()
+    } else {
+        null
+    }
     private var cloudBackupJob: Job? = null
+
+    private fun currentUid(): String? = if (isFirebaseReady) {
+        runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+    } else {
+        null
+    }
 
     val shopProfile: StateFlow<ShopProfile?> = repository.shopProfile
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -182,13 +196,14 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.ensureSeeded()
             refreshReport()
-            val uid = Firebase.auth.currentUser?.uid
-            if (uid != null && Formatters.isOnline(application)) {
+            val uid = currentUid()
+            val sync = cloudSync
+            if (uid != null && sync != null && Formatters.isOnline(application)) {
                 val localProfile = dao.getShopProfileOnce()
                 if (localProfile?.isOnboardingDone != true) {
-                    val hasCloud = cloudSync.hasCloudProfile().getOrDefault(false)
+                    val hasCloud = sync.hasCloudProfile().getOrDefault(false)
                     if (hasCloud) {
-                        cloudSync.restoreAllFromCloud().onSuccess { msg ->
+                        sync.restoreAllFromCloud().onSuccess { msg ->
                             refreshReport()
                             _lastCloudSyncAt.value = System.currentTimeMillis()
                             notify(msg)
@@ -197,9 +212,11 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-        Firebase.auth.currentUser?.uid?.let { uid ->
+        val initialUid = currentUid()
+        val initialSync = cloudSync
+        if (initialUid != null && initialSync != null) {
             viewModelScope.launch {
-                cloudSync.observeCloudLastUpdated(uid).collect { ts ->
+                initialSync.observeCloudLastUpdated(initialUid).collect { ts ->
                     if (ts != null) _lastCloudSyncAt.value = ts
                 }
             }
@@ -220,12 +237,13 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun scheduleCloudBackup() {
-        if (Firebase.auth.currentUser == null) return
+        val sync = cloudSync ?: return
+        if (currentUid() == null) return
         cloudBackupJob?.cancel()
         cloudBackupJob = viewModelScope.launch {
             delay(1200)
-            if (Firebase.auth.currentUser == null || !Formatters.isOnline(getApplication())) return@launch
-            cloudSync.backupAllToCloud().onSuccess {
+            if (currentUid() == null || !Formatters.isOnline(getApplication())) return@launch
+            sync.backupAllToCloud().onSuccess {
                 _lastCloudSyncAt.value = System.currentTimeMillis()
             }
         }
@@ -233,13 +251,18 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
 
     fun syncNow() {
         checkConnectivity()
-        if (Firebase.auth.currentUser == null) {
+        val sync = cloudSync
+        if (sync == null) {
+            notify("Cloud backup unavailable in this offline build. Use local JSON backup below.")
+            return
+        }
+        if (currentUid() == null) {
             notify("Please sign in with Google first.")
             return
         }
         viewModelScope.launch {
             _cloudSyncState.value = CloudSyncState.Syncing
-            cloudSync.backupAllToCloud()
+            sync.backupAllToCloud()
                 .onSuccess { msg ->
                     val now = System.currentTimeMillis()
                     _lastCloudSyncAt.value = now
@@ -256,13 +279,18 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
 
     fun restoreFromCloud() {
         checkConnectivity()
-        if (Firebase.auth.currentUser == null) {
+        val sync = cloudSync
+        if (sync == null) {
+            notify("Cloud restore unavailable in this offline build. Use local JSON restore below.")
+            return
+        }
+        if (currentUid() == null) {
             notify("Please sign in with Google first.")
             return
         }
         viewModelScope.launch {
             _cloudSyncState.value = CloudSyncState.Syncing
-            cloudSync.restoreAllFromCloud()
+            sync.restoreAllFromCloud()
                 .onSuccess { msg ->
                     val now = System.currentTimeMillis()
                     _lastCloudSyncAt.value = now
@@ -351,7 +379,7 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteCategory(categoryId: Long) {
         viewModelScope.launch {
             repository.deleteCategory(categoryId)
-            cloudSync.deleteCloudDocument("categories", "cat_$categoryId")
+            cloudSync?.deleteCloudDocument("categories", "cat_$categoryId")
             notify("Category deleted")
         }
     }
@@ -395,7 +423,7 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteItem(itemId: Long, onDeleted: () -> Unit) {
         viewModelScope.launch {
             repository.deleteItem(itemId)
-            cloudSync.deleteCloudDocument("items", "item_$itemId")
+            cloudSync?.deleteCloudDocument("items", "item_$itemId")
             notify("Item deleted")
             onDeleted()
         }
@@ -687,7 +715,7 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteSavedDesign(id: Long) {
         viewModelScope.launch {
             repository.deleteSavedDesign(id)
-            cloudSync.deleteCloudDocument("saved_designs", "des_$id")
+            cloudSync?.deleteCloudDocument("saved_designs", "des_$id")
         }
     }
 

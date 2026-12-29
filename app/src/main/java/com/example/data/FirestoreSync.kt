@@ -39,7 +39,7 @@ fun handleFirestoreError(
     operationType: OperationType,
     path: String?
 ): String {
-    val user = Firebase.auth.currentUser
+    val user = runCatching { Firebase.auth.currentUser }.getOrNull()
     val errInfo = JSONObject().apply {
         put("error", exception.message ?: exception.javaClass.simpleName)
         put("operationType", operationType.name.lowercase())
@@ -75,7 +75,7 @@ class CloudSyncRepository(
     )
 
     private fun requireUserId(): String =
-        Firebase.auth.currentUser?.uid
+        runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
             ?: throw IllegalStateException("Please sign in with Google to sync cloud data.")
 
     private fun userDoc(uid: String): DocumentReference =

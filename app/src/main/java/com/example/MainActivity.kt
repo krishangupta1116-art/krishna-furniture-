@@ -79,6 +79,7 @@ import com.example.util.configureAppCheck
 import com.example.util.stringsFor
 import com.example.viewmodel.ShopViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
@@ -107,17 +108,26 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
         setContent {
-            val auth = remember { Firebase.auth }
-            var currentUser by remember { mutableStateOf(auth.currentUser) }
+            val isFirebaseReady = remember {
+                runCatching { FirebaseApp.getApps(this@MainActivity).isNotEmpty() }.getOrDefault(false)
+            }
+            val auth = remember(isFirebaseReady) {
+                if (isFirebaseReady) runCatching { Firebase.auth }.getOrNull() else null
+            }
+            var currentUser by remember(auth) { mutableStateOf(auth?.currentUser) }
             var splashDone by rememberSaveable { mutableStateOf(false) }
             var authLanguage by rememberSaveable { mutableStateOf(AppLanguage.HINDI.code) }
 
             DisposableEffect(auth) {
-                val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-                    currentUser = firebaseAuth.currentUser
+                if (auth == null) {
+                    onDispose { }
+                } else {
+                    val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                        currentUser = firebaseAuth.currentUser
+                    }
+                    auth.addAuthStateListener(listener)
+                    onDispose { auth.removeAuthStateListener(listener) }
                 }
-                auth.addAuthStateListener(listener)
-                onDispose { auth.removeAuthStateListener(listener) }
             }
 
             if (!splashDone) {
@@ -127,6 +137,15 @@ class MainActivity : ComponentActivity() {
                         SplashScreen(onFinished = { splashDone = true })
                     }
                 }
+            } else if (auth == null) {
+                // Standalone APK without google-services.json: run cleanly in offline Room mode.
+                val shopViewModel: ShopViewModel = viewModel()
+                KrishnaFurnitureApp(
+                    vm = shopViewModel,
+                    userEmail = "",
+                    isCloudConfigured = false,
+                    onSignOut = {}
+                )
             } else {
                 val user = currentUser
                 if (user == null) {
@@ -148,6 +167,7 @@ class MainActivity : ComponentActivity() {
                         KrishnaFurnitureApp(
                             vm = shopViewModel,
                             userEmail = user.email.orEmpty(),
+                            isCloudConfigured = true,
                             onSignOut = {
                                 scope.launch {
                                     signOutFromCloud(context)
@@ -165,6 +185,7 @@ class MainActivity : ComponentActivity() {
 private fun KrishnaFurnitureApp(
     vm: ShopViewModel,
     userEmail: String,
+    isCloudConfigured: Boolean,
     onSignOut: () -> Unit
 ) {
     val shopProfile by vm.shopProfile.collectAsStateWithLifecycle()
@@ -405,6 +426,7 @@ private fun KrishnaFurnitureApp(
                             SettingsScreen(
                                 shop = shop,
                                 userEmail = userEmail,
+                                isCloudConfigured = isCloudConfigured,
                                 cloudSyncState = cloudSyncState,
                                 lastCloudSyncAt = lastCloudSyncAt,
                                 onBack = { overlay = AppOverlay.None },
