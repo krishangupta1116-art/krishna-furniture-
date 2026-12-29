@@ -97,6 +97,16 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+private fun resolveWebClientId(context: Context): String? {
+    val resId = context.resources.getIdentifier(
+        "default_web_client_id",
+        "string",
+        context.packageName
+    )
+    if (resId == 0) return null
+    return context.getString(resId).takeIf { it.isNotBlank() }
+}
+
 private suspend fun signInWithGoogleIdToken(idToken: String) {
     val firebaseCredential = GoogleAuthProvider.getCredential(idToken, null)
     Firebase.auth.signInWithCredential(firebaseCredential).await()
@@ -105,10 +115,11 @@ private suspend fun signInWithGoogleIdToken(idToken: String) {
 suspend fun attemptAutoSignIn(context: Context): Boolean {
     val activity = context.findActivity() ?: return false
     if (Firebase.auth.currentUser != null) return true
+    val clientId = resolveWebClientId(context) ?: return false
     return try {
         val credentialManager = CredentialManager.create(context)
         val googleIdOption = GetGoogleIdOption.Builder()
-            .setServerClientId(context.getString(R.string.default_web_client_id))
+            .setServerClientId(clientId)
             .setFilterByAuthorizedAccounts(true)
             .setAutoSelectEnabled(true)
             .build()
@@ -152,10 +163,15 @@ suspend fun onGoogleSignInClicked(
         onError("Unable to open Google Sign-In screen.")
         return false
     }
+    val clientId = resolveWebClientId(context)
+    if (clientId == null) {
+        onError("Google Sign-In config (google-services.json) is missing in this build.")
+        return false
+    }
     return try {
         val credentialManager = CredentialManager.create(context)
         val signInOption = GetSignInWithGoogleOption.Builder(
-            serverClientId = context.getString(R.string.default_web_client_id)
+            serverClientId = clientId
         ).build()
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(signInOption)
