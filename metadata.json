@@ -1,0 +1,6 @@
+{
+  "name": "Krishna Furniture",
+  "description": "Mobile-first furniture shop inventory, catalog, billing, analytics, and AI furniture design studio for Krishna Furniture in Hindi and English.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

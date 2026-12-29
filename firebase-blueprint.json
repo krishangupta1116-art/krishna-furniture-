@@ -1,0 +1,181 @@
+{
+  "entities": {
+    "ShopCloudProfile": {
+      "title": "Shop Cloud Profile",
+      "description": "Shop profile and cloud backup metadata for a signed-in furniture shop owner",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "shopName": { "type": "string", "description": "Shop display name" },
+        "ownerName": { "type": "string", "description": "Shopkeeper name" },
+        "phone": { "type": "string", "description": "Shop contact number" },
+        "address": { "type": "string", "description": "Complete shop address" },
+        "city": { "type": "string", "description": "City or village" },
+        "enableGst": { "type": "boolean", "description": "Optional GST toggle" },
+        "gstNumber": { "type": "string", "description": "Optional GSTIN number" },
+        "defaultGstPercent": { "type": "number", "description": "Default GST percentage" },
+        "languageCode": { "type": "string", "enum": ["hi", "en"], "description": "App language code" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "shopName", "ownerName", "createdAt", "updatedAt"]
+    },
+    "CloudCategory": {
+      "title": "Cloud Category",
+      "description": "Furniture category record synced under the owner's account",
+      "type": "object",
+      "properties": {
+        "localId": { "type": "integer" },
+        "nameEn": { "type": "string" },
+        "nameHi": { "type": "string" },
+        "imageKey": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "customFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["localId", "nameEn", "nameHi", "createdAt", "updatedAt"]
+    },
+    "CloudFurnitureItem": {
+      "title": "Cloud Furniture Item",
+      "description": "Furniture inventory item synced for backup and multi-device restore",
+      "type": "object",
+      "properties": {
+        "localId": { "type": "integer" },
+        "categoryId": { "type": "integer" },
+        "name": { "type": "string" },
+        "modelCode": { "type": "string" },
+        "qualityMaterial": { "type": "string" },
+        "color": { "type": "string" },
+        "dimensions": { "type": "string" },
+        "brand": { "type": "string" },
+        "supplier": { "type": "string" },
+        "description": { "type": "string" },
+        "availableQty": { "type": "integer" },
+        "purchasePrice": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "minSellingPrice": { "type": "number" },
+        "minStockAlert": { "type": "integer" },
+        "primaryImageUri": { "type": "string" },
+        "favoriteFlag": { "type": "boolean" },
+        "createdAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["localId", "categoryId", "name", "modelCode", "availableQty", "sellingPrice", "createdAt", "updatedAt"]
+    },
+    "CloudCustomer": {
+      "title": "Cloud Customer",
+      "description": "Customer record and outstanding balance synced per shop owner",
+      "type": "object",
+      "properties": {
+        "localId": { "type": "integer" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "totalPurchases": { "type": "integer" },
+        "totalSpent": { "type": "number" },
+        "outstandingBalance": { "type": "number" },
+        "lastPurchaseAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["localId", "name", "createdAt", "updatedAt"]
+    },
+    "CloudBill": {
+      "title": "Cloud Bill",
+      "description": "Customer bill header synced per shop owner",
+      "type": "object",
+      "properties": {
+        "localId": { "type": "integer" },
+        "billNumber": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "subtotal": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "gstAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "remainingBalance": { "type": "number" },
+        "paymentMode": { "type": "string" },
+        "paymentStatus": { "type": "string" },
+        "cancelledFlag": { "type": "boolean" },
+        "cancelReason": { "type": "string" },
+        "createdAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["localId", "billNumber", "customerName", "totalAmount", "paymentMode", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "CloudBillItem": {
+      "title": "Cloud Bill Item",
+      "description": "Bill line item with frozen historical selling price and purchase cost",
+      "type": "object",
+      "properties": {
+        "localId": { "type": "integer" },
+        "billId": { "type": "integer" },
+        "itemId": { "type": "integer" },
+        "itemName": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "imageUri": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "unitSellingPrice": { "type": "number" },
+        "unitPurchaseCost": { "type": "number" },
+        "lineTotal": { "type": "number" },
+        "returnedQty": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["localId", "billId", "itemId", "itemName", "quantity", "unitSellingPrice", "unitPurchaseCost", "lineTotal", "createdAt", "updatedAt"]
+    },
+    "CloudSavedDesign": {
+      "title": "Cloud Saved Design",
+      "description": "Saved AI furniture design inspiration separated from live shop inventory",
+      "type": "object",
+      "properties": {
+        "localId": { "type": "integer" },
+        "title": { "type": "string" },
+        "categoryTag": { "type": "string" },
+        "style": { "type": "string" },
+        "materialNote": { "type": "string" },
+        "imageUri": { "type": "string" },
+        "sourceLabel": { "type": "string" },
+        "favoriteFlag": { "type": "boolean" },
+        "aiGeneratedFlag": { "type": "boolean" },
+        "aspectHeightRatio": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["localId", "title", "categoryTag", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "ShopCloudProfile" },
+      "description": "Shop profile and cloud sync metadata scoped strictly to the signed-in owner"
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": { "$ref": "CloudCategory" },
+      "description": "Furniture categories synced under the owner"
+    },
+    "/users/{userId}/items/{itemId}": {
+      "schema": { "$ref": "CloudFurnitureItem" },
+      "description": "Inventory items synced under the owner"
+    },
+    "/users/{userId}/customers/{customerId}": {
+      "schema": { "$ref": "CloudCustomer" },
+      "description": "Customer records and balances synced under the owner"
+    },
+    "/users/{userId}/bills/{billId}": {
+      "schema": { "$ref": "CloudBill" },
+      "description": "Customer bills synced under the owner"
+    },
+    "/users/{userId}/bill_items/{billItemId}": {
+      "schema": { "$ref": "CloudBillItem" },
+      "description": "Historical bill line items synced under the owner"
+    },
+    "/users/{userId}/saved_designs/{designId}": {
+      "schema": { "$ref": "CloudSavedDesign" },
+      "description": "Saved AI design inspirations synced under the owner"
+    }
+  }
+}

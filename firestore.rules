@@ -1,0 +1,317 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNumber(data, key) {
+      return !(key in data) || (data[key] is number && data[key] >= 0);
+    }
+
+    function isOptInt(data, key) {
+      return !(key in data) || (data[key] is int && data[key] >= 0);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isValidShopProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 120 &&
+        data.ownerName is string && data.ownerName.size() <= 120 &&
+        isOptString(data, 'phone', 40) &&
+        isOptString(data, 'address', 300) &&
+        isOptString(data, 'city', 100) &&
+        isOptBool(data, 'enableGst') &&
+        isOptString(data, 'gstNumber', 32) &&
+        isOptNumber(data, 'defaultGstPercent') &&
+        (!('languageCode' in data) || data.languageCode in ['hi', 'en']) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCategory(data) {
+      return data.localId is int && data.localId >= 0 &&
+        data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 100 &&
+        data.nameHi is string && data.nameHi.size() >= 1 && data.nameHi.size() <= 100 &&
+        isOptString(data, 'imageKey', 500) &&
+        isOptInt(data, 'sortOrder') &&
+        isOptBool(data, 'customFlag') &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidItem(data) {
+      return data.localId is int && data.localId >= 0 &&
+        data.categoryId is int && data.categoryId >= 0 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.modelCode is string && data.modelCode.size() <= 64 &&
+        isOptString(data, 'qualityMaterial', 300) &&
+        isOptString(data, 'color', 80) &&
+        isOptString(data, 'dimensions', 100) &&
+        isOptString(data, 'brand', 100) &&
+        isOptString(data, 'supplier', 120) &&
+        isOptString(data, 'description', 1000) &&
+        data.availableQty is int && data.availableQty >= 0 &&
+        isOptNumber(data, 'purchasePrice') &&
+        data.sellingPrice is number && data.sellingPrice >= 0 &&
+        isOptNumber(data, 'minSellingPrice') &&
+        isOptInt(data, 'minStockAlert') &&
+        isOptString(data, 'primaryImageUri', 600) &&
+        isOptBool(data, 'favoriteFlag') &&
+        isOptInt(data, 'createdAtMillis') &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomer(data) {
+      return data.localId is int && data.localId >= 0 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isOptString(data, 'phone', 40) &&
+        isOptInt(data, 'totalPurchases') &&
+        isOptNumber(data, 'totalSpent') &&
+        isOptNumber(data, 'outstandingBalance') &&
+        isOptInt(data, 'lastPurchaseAt') &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBill(data) {
+      return data.localId is int && data.localId >= 0 &&
+        data.billNumber is string && data.billNumber.size() >= 1 && data.billNumber.size() <= 64 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+        isOptString(data, 'customerPhone', 40) &&
+        isOptNumber(data, 'subtotal') &&
+        isOptNumber(data, 'discountAmount') &&
+        isOptNumber(data, 'gstAmount') &&
+        data.totalAmount is number && data.totalAmount >= 0 &&
+        isOptNumber(data, 'paidAmount') &&
+        isOptNumber(data, 'remainingBalance') &&
+        data.paymentMode is string && data.paymentMode.size() >= 1 && data.paymentMode.size() <= 32 &&
+        data.paymentStatus is string && data.paymentStatus.size() >= 1 && data.paymentStatus.size() <= 32 &&
+        isOptBool(data, 'cancelledFlag') &&
+        isOptString(data, 'cancelReason', 300) &&
+        isOptInt(data, 'createdAtMillis') &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBillItem(data) {
+      return data.localId is int && data.localId >= 0 &&
+        data.billId is int && data.billId >= 0 &&
+        data.itemId is int && data.itemId >= 0 &&
+        data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 160 &&
+        isOptString(data, 'categoryName', 100) &&
+        isOptString(data, 'imageUri', 600) &&
+        data.quantity is int && data.quantity >= 0 &&
+        data.unitSellingPrice is number && data.unitSellingPrice >= 0 &&
+        data.unitPurchaseCost is number && data.unitPurchaseCost >= 0 &&
+        data.lineTotal is number && data.lineTotal >= 0 &&
+        isOptInt(data, 'returnedQty') &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSavedDesign(data) {
+      return data.localId is int && data.localId >= 0 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.categoryTag is string && data.categoryTag.size() >= 1 && data.categoryTag.size() <= 100 &&
+        isOptString(data, 'style', 100) &&
+        isOptString(data, 'materialNote', 500) &&
+        isOptString(data, 'imageUri', 600) &&
+        isOptString(data, 'sourceLabel', 160) &&
+        isOptBool(data, 'favoriteFlag') &&
+        isOptBool(data, 'aiGeneratedFlag') &&
+        isOptNumber(data, 'aspectHeightRatio') &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // Shop Profile root doc (PII strictly restricted to owner)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'shopName', 'ownerName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'userId', 'shopName', 'ownerName', 'phone', 'address', 'city',
+          'enableGst', 'gstNumber', 'defaultGstPercent', 'languageCode',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidShopProfile(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) &&
+        isValidShopProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'shopName', 'ownerName', 'phone', 'address', 'city',
+          'enableGst', 'gstNumber', 'defaultGstPercent', 'languageCode',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Categories subcollection
+      match /categories/{categoryId} {
+        allow get: if isOwner(userId) && isValidId(categoryId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(categoryId) &&
+          incoming().keys().hasAll(['localId', 'nameEn', 'nameHi', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['localId', 'nameEn', 'nameHi', 'imageKey', 'sortOrder', 'customFlag', 'createdAt', 'updatedAt']) &&
+          isValidCategory(incoming());
+        allow update: if isOwner(userId) && isValidId(categoryId) &&
+          isValidCategory(incoming()) &&
+          incoming().localId == existing().localId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['nameEn', 'nameHi', 'imageKey', 'sortOrder', 'customFlag', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(categoryId);
+      }
+
+      // Inventory items subcollection
+      match /items/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(itemId) &&
+          incoming().keys().hasAll(['localId', 'categoryId', 'name', 'modelCode', 'availableQty', 'sellingPrice', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'localId', 'categoryId', 'name', 'modelCode', 'qualityMaterial', 'color',
+            'dimensions', 'brand', 'supplier', 'description', 'availableQty',
+            'purchasePrice', 'sellingPrice', 'minSellingPrice', 'minStockAlert',
+            'primaryImageUri', 'favoriteFlag', 'createdAtMillis', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidItem(incoming());
+        allow update: if isOwner(userId) && isValidId(itemId) &&
+          isValidItem(incoming()) &&
+          incoming().localId == existing().localId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'categoryId', 'name', 'modelCode', 'qualityMaterial', 'color',
+            'dimensions', 'brand', 'supplier', 'description', 'availableQty',
+            'purchasePrice', 'sellingPrice', 'minSellingPrice', 'minStockAlert',
+            'primaryImageUri', 'favoriteFlag', 'createdAtMillis', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // Customers subcollection (PII strictly isolated to owner)
+      match /customers/{customerId} {
+        allow get: if isOwner(userId) && isValidId(customerId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(customerId) &&
+          incoming().keys().hasAll(['localId', 'name', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['localId', 'name', 'phone', 'totalPurchases', 'totalSpent', 'outstandingBalance', 'lastPurchaseAt', 'createdAt', 'updatedAt']) &&
+          isValidCustomer(incoming());
+        allow update: if isOwner(userId) && isValidId(customerId) &&
+          isValidCustomer(incoming()) &&
+          incoming().localId == existing().localId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'totalPurchases', 'totalSpent', 'outstandingBalance', 'lastPurchaseAt', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(customerId);
+      }
+
+      // Bills subcollection
+      match /bills/{billId} {
+        allow get: if isOwner(userId) && isValidId(billId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(billId) &&
+          incoming().keys().hasAll(['localId', 'billNumber', 'customerName', 'totalAmount', 'paymentMode', 'paymentStatus', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'localId', 'billNumber', 'customerName', 'customerPhone', 'subtotal',
+            'discountAmount', 'gstAmount', 'totalAmount', 'paidAmount', 'remainingBalance',
+            'paymentMode', 'paymentStatus', 'cancelledFlag', 'cancelReason', 'createdAtMillis',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidBill(incoming());
+        allow update: if isOwner(userId) && isValidId(billId) &&
+          isValidBill(incoming()) &&
+          incoming().localId == existing().localId &&
+          incoming().billNumber == existing().billNumber &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'customerName', 'customerPhone', 'subtotal', 'discountAmount', 'gstAmount',
+            'totalAmount', 'paidAmount', 'remainingBalance', 'paymentMode', 'paymentStatus',
+            'cancelledFlag', 'cancelReason', 'createdAtMillis', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(billId);
+      }
+
+      // Bill line items subcollection (historical selling & purchase cost snapshot)
+      match /bill_items/{billItemId} {
+        allow get: if isOwner(userId) && isValidId(billItemId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(billItemId) &&
+          incoming().keys().hasAll(['localId', 'billId', 'itemId', 'itemName', 'quantity', 'unitSellingPrice', 'unitPurchaseCost', 'lineTotal', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'localId', 'billId', 'itemId', 'itemName', 'categoryName', 'imageUri',
+            'quantity', 'unitSellingPrice', 'unitPurchaseCost', 'lineTotal', 'returnedQty',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidBillItem(incoming());
+        allow update: if isOwner(userId) && isValidId(billItemId) &&
+          isValidBillItem(incoming()) &&
+          incoming().localId == existing().localId &&
+          incoming().billId == existing().billId &&
+          incoming().itemId == existing().itemId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'itemName', 'categoryName', 'imageUri', 'quantity',
+            'unitSellingPrice', 'unitPurchaseCost', 'lineTotal', 'returnedQty', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(billItemId);
+      }
+
+      // Saved AI designs subcollection
+      match /saved_designs/{designId} {
+        allow get: if isOwner(userId) && isValidId(designId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(designId) &&
+          incoming().keys().hasAll(['localId', 'title', 'categoryTag', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'localId', 'title', 'categoryTag', 'style', 'materialNote',
+            'imageUri', 'sourceLabel', 'favoriteFlag', 'aiGeneratedFlag',
+            'aspectHeightRatio', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidSavedDesign(incoming());
+        allow update: if isOwner(userId) && isValidId(designId) &&
+          isValidSavedDesign(incoming()) &&
+          incoming().localId == existing().localId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'categoryTag', 'style', 'materialNote', 'imageUri',
+            'sourceLabel', 'favoriteFlag', 'aiGeneratedFlag', 'aspectHeightRatio', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(designId);
+      }
+    }
+  }
+}
