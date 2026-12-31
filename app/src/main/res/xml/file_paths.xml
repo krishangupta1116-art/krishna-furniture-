@@ -4,5 +4,6 @@
     <files-path name="product_images" path="images/" />
     <files-path name="bills" path="bills/" />
     <files-path name="reports" path="reports/" />
+    <files-path name="catalogs" path="catalogs/" />
     <files-path name="backups" path="backups/" />
 </paths>

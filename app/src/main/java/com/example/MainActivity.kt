@@ -2,14 +2,21 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -42,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -87,7 +95,7 @@ import kotlinx.coroutines.launch
 private sealed interface AppOverlay {
     data object None : AppOverlay
     data class CategoryList(val categoryId: Long) : AppOverlay
-    data class ProductDetail(val itemId: Long) : AppOverlay
+    data class ProductDetail(val itemId: Long, val returnToCategoryId: Long? = null) : AppOverlay
     data class AddEditItem(val itemId: Long?, val categoryId: Long?) : AppOverlay
     data object DraftBillPreview : AppOverlay
     data class BillDetail(val billId: Long) : AppOverlay
@@ -296,16 +304,23 @@ private fun KrishnaFurnitureApp(
                                     category = cat,
                                     items = catItems,
                                     onBack = { overlay = AppOverlay.None },
-                                    onItemClick = { overlay = AppOverlay.ProductDetail(it.id) },
+                                    onItemClick = { overlay = AppOverlay.ProductDetail(it.id, returnToCategoryId = cat.id) },
                                     onAddItemInCategory = { overlay = AppOverlay.AddEditItem(null, cat.id) }
                                 )
                             } else {
-                                overlay = AppOverlay.None
+                                OverlayLoadingOrMissing(
+                                    isLoading = categories.isEmpty(),
+                                    notFoundMessage = if (language == AppLanguage.HINDI) "कैटेगरी नहीं मिली" else "Category not found",
+                                    backLabel = strings.back,
+                                    onBack = { overlay = AppOverlay.None }
+                                )
                             }
                         }
 
                         is AppOverlay.ProductDetail -> {
-                            val item by vm.observeItem(active.itemId).collectAsStateWithLifecycle(null)
+                            val backTarget = active.returnToCategoryId?.let { AppOverlay.CategoryList(it) } ?: AppOverlay.None
+                            val initialItem = remember(active.itemId) { allItems.firstOrNull { it.id == active.itemId } }
+                            val item by vm.observeItem(active.itemId).collectAsStateWithLifecycle(initialValue = initialItem)
                             val images by vm.observeItemImages(active.itemId).collectAsStateWithLifecycle(emptyList())
                             val movements by vm.observeItemMovements(active.itemId).collectAsStateWithLifecycle(emptyList())
                             val found = item
@@ -318,7 +333,7 @@ private fun KrishnaFurnitureApp(
                                     categoryName = catName,
                                     images = images,
                                     movements = movements,
-                                    onBack = { overlay = AppOverlay.None },
+                                    onBack = { overlay = backTarget },
                                     onEdit = { overlay = AppOverlay.AddEditItem(found.id, found.categoryId) },
                                     onSellItem = {
                                         vm.startBillWithItem(found)
@@ -328,11 +343,21 @@ private fun KrishnaFurnitureApp(
                                     onToggleFavorite = { vm.toggleItemFavorite(found) },
                                     onAdjustStock = { delta, reason -> vm.adjustStock(found.id, delta, reason) },
                                     onDelete = {
-                                        vm.deleteItem(found.id) { overlay = AppOverlay.None }
+                                        vm.deleteItem(found.id) { overlay = backTarget }
                                     }
                                 )
                             } else {
-                                overlay = AppOverlay.None
+                                var timedOut by remember(active.itemId) { mutableStateOf(false) }
+                                LaunchedEffect(active.itemId) {
+                                    kotlinx.coroutines.delay(900)
+                                    timedOut = true
+                                }
+                                OverlayLoadingOrMissing(
+                                    isLoading = !timedOut,
+                                    notFoundMessage = if (language == AppLanguage.HINDI) "मॉडल नहीं मिला" else "Model not found",
+                                    backLabel = strings.back,
+                                    onBack = { overlay = backTarget }
+                                )
                             }
                         }
 
@@ -374,7 +399,8 @@ private fun KrishnaFurnitureApp(
                         }
 
                         is AppOverlay.BillDetail -> {
-                            val bill by vm.observeBill(active.billId).collectAsStateWithLifecycle(null)
+                            val initialBill = remember(active.billId) { bills.firstOrNull { it.id == active.billId } }
+                            val bill by vm.observeBill(active.billId).collectAsStateWithLifecycle(initialValue = initialBill)
                             val bItems by vm.observeBillItems(active.billId).collectAsStateWithLifecycle(emptyList())
                             val bPayments by vm.observeBillPayments(active.billId).collectAsStateWithLifecycle(emptyList())
                             val found = bill
@@ -389,7 +415,17 @@ private fun KrishnaFurnitureApp(
                                     onCancelBill = { reason -> vm.cancelBill(found.id, reason) }
                                 )
                             } else {
-                                overlay = AppOverlay.None
+                                var timedOut by remember(active.billId) { mutableStateOf(false) }
+                                LaunchedEffect(active.billId) {
+                                    kotlinx.coroutines.delay(900)
+                                    timedOut = true
+                                }
+                                OverlayLoadingOrMissing(
+                                    isLoading = !timedOut,
+                                    notFoundMessage = if (language == AppLanguage.HINDI) "बिल नहीं मिला" else "Bill not found",
+                                    backLabel = strings.back,
+                                    onBack = { overlay = AppOverlay.None }
+                                )
                             }
                         }
 
@@ -567,7 +603,8 @@ private fun KrishnaFurnitureApp(
                                                 onQuickBillClick = { currentTab = 3 },
                                                 onAddCategory = { en, hi, key -> vm.addCategory(en, hi, key) },
                                                 onUpdateCategory = { vm.updateCategory(it) },
-                                                onDeleteCategory = { vm.deleteCategory(it) }
+                                                onDeleteCategory = { vm.deleteCategory(it) },
+                                                onNotify = { vm.notify(it) }
                                             )
 
                                             1 -> HistoryReportsScreen(
@@ -618,6 +655,39 @@ private fun KrishnaFurnitureApp(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverlayLoadingOrMissing(
+    isLoading: Boolean,
+    notFoundMessage: String,
+    backLabel: String,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(color = ForestGreen)
+        } else {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(24.dp)
+            ) {
+                Text(
+                    text = notFoundMessage,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Button(onClick = onBack) {
+                    Text(backLabel)
                 }
             }
         }

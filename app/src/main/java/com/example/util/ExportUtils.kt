@@ -7,6 +7,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
@@ -15,15 +17,22 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import androidx.core.content.FileProvider
+import com.example.R
 import com.example.data.BillEntity
 import com.example.data.BillItemEntity
+import com.example.data.FurnitureItemEntity
 import com.example.data.ReportSummary
 import com.example.data.ShopProfile
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.UUID
+import kotlin.math.ceil
+import kotlin.math.max
 
 object ExportUtils {
 
@@ -316,6 +325,254 @@ object ExportUtils {
             sb.appendLine("\"${it.itemName.replace("\"", "'")}\",\"${it.categoryName}\",${it.quantitySold},${it.salesAmount},${it.profitAmount}")
         }
         file.writeText(sb.toString())
+        return file
+    }
+
+    /**
+     * Decodes a bundled "res:..." drawable or local file path downsampled safely for PDF rendering.
+     */
+    private fun decodeImageBitmap(context: Context, uri: String, maxSize: Int = 520): Bitmap? = runCatching {
+        if (uri.startsWith("res:") || uri.isBlank()) {
+            val resId = when (uri) {
+                "res:img_hero_showroom" -> R.drawable.img_hero_showroom
+                "res:img_cat_almirah" -> R.drawable.img_cat_almirah
+                "res:img_cat_sofa" -> R.drawable.img_cat_sofa
+                "res:img_cat_bed" -> R.drawable.img_cat_bed
+                "res:ic_kf_logo_fg" -> R.drawable.ic_kf_logo_fg
+                else -> R.drawable.img_hero_showroom
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeResource(context.resources, resId, bounds)
+            val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxSize, maxSize)
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeResource(context.resources, resId, opts)
+        } else {
+            val file = File(uri)
+            if (!file.exists()) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxSize, maxSize)
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+        }
+    }.getOrNull()
+
+    private fun calculateInSampleSize(srcW: Int, srcH: Int, reqW: Int, reqH: Int): Int {
+        var inSampleSize = 1
+        if (srcH > reqH || srcW > reqW) {
+            val halfH = srcH / 2
+            val halfW = srcW / 2
+            while ((halfH / inSampleSize) >= reqH && (halfW / inSampleSize) >= reqW) {
+                inSampleSize *= 2
+            }
+        }
+        return inSampleSize
+    }
+
+    /**
+     * Draws a bitmap center-cropped inside dst rect.
+     */
+    private fun drawCenterCropBitmap(canvas: Canvas, bmp: Bitmap, dst: RectF, paint: Paint) {
+        val bw = bmp.width.toFloat()
+        val bh = bmp.height.toFloat()
+        val dw = dst.width()
+        val dh = dst.height()
+        if (bw <= 0f || bh <= 0f || dw <= 0f || dh <= 0f) return
+        val scale = max(dw / bw, dh / bh)
+        val srcW = (dw / scale).toInt().coerceAtLeast(1)
+        val srcH = (dh / scale).toInt().coerceAtLeast(1)
+        val srcLeft = ((bw - srcW) / 2f).toInt().coerceAtLeast(0)
+        val srcTop = ((bh - srcH) / 2f).toInt().coerceAtLeast(0)
+        val src = Rect(
+            srcLeft,
+            srcTop,
+            (srcLeft + srcW).coerceAtMost(bmp.width),
+            (srcTop + srcH).coerceAtMost(bmp.height)
+        )
+        canvas.drawBitmap(bmp, src, dst, paint)
+    }
+
+    /**
+     * Generates a CUSTOMER-SAFE category catalog PDF.
+     *
+     * PRIVACY GUARANTEE: Intentionally renders ONLY:
+     *  - Shop header (name, city, phone) & category title
+     *  - For each item: Photo + Item Name + Selling Price (₹)
+     *
+     * Strictly EXCLUDES: description, minSellingPrice, purchasePrice, availableQty,
+     * minStockAlert, supplier, brand, modelCode, stock status, and margins.
+     */
+    fun generateCustomerCategoryCatalogPdf(
+        context: Context,
+        shop: ShopProfile,
+        categoryTitle: String,
+        items: List<FurnitureItemEntity>,
+        isHindi: Boolean
+    ): File {
+        val dir = File(context.filesDir, "catalogs").apply { mkdirs() }
+        val safeName = categoryTitle.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24).ifBlank { "Category" }
+        val file = File(dir, "Catalog_${safeName}_${System.currentTimeMillis()}.pdf")
+
+        val pdf = PdfDocument()
+        val pageWidth = 595 // A4 points
+        val pageHeight = 842
+        val marginX = 28f
+        val colGap = 16f
+        val rowGap = 16f
+        val cols = 2
+        val rowsPerPage = 3
+        val perPage = cols * rowsPerPage
+        val totalPages = ceil(items.size / perPage.toDouble()).toInt().coerceAtLeast(1)
+
+        val forestPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#183A29") }
+        val goldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#B88A2E") }
+        val pageBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FAF7F2") }
+        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        val cardBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#E3DDD2")
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+        }
+        val imagePlaceholderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E7EFEA") }
+        val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 21f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        }
+        val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#E6EFEA")
+            textSize = 10.5f
+        }
+        val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F8F0DC")
+            textSize = 12f
+            textAlign = Paint.Align.RIGHT
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1C231F")
+            textSize = 12f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val pricePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#183A29")
+            textSize = 14.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#5E6B64")
+            textSize = 9.5f
+        }
+        val footerRightPaint = Paint(footerPaint).apply { textAlign = Paint.Align.RIGHT }
+
+        val cardWidth = (pageWidth - (marginX * 2f) - colGap) / cols
+        val shopName = shop.shopName.ifBlank { "Krishna Furniture" }
+
+        for (pageIndex in 0 until totalPages) {
+            val page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageIndex + 1).create())
+            val c = page.canvas
+
+            // Soft cream background
+            c.drawRect(0f, 0f, pageWidth.toFloat(), pageHeight.toFloat(), pageBgPaint)
+
+            val headerHeight = if (pageIndex == 0) 92f else 56f
+            c.drawRect(0f, 0f, pageWidth.toFloat(), headerHeight, forestPaint)
+            c.drawRect(0f, headerHeight - 4f, pageWidth.toFloat(), headerHeight, goldPaint)
+
+            if (pageIndex == 0) {
+                c.drawText(shopName, marginX, 38f, titlePaint)
+                val locationPhone = listOf(shop.city, shop.phone.takeIf { it.isNotBlank() }?.let { "Mob: $it" })
+                    .filterNotNull()
+                    .filter { it.isNotBlank() }
+                    .joinToString("  •  ")
+                if (locationPhone.isNotBlank()) {
+                    c.drawText(locationPhone, marginX, 60f, subtitlePaint)
+                }
+                val catLabel = if (isHindi) "$categoryTitle — कैटलॉग" else "$categoryTitle — Catalog"
+                c.drawText(catLabel, pageWidth - marginX, 38f, badgePaint)
+                val countLabel = if (isHindi) "${items.size} मॉडल" else "${items.size} Models"
+                val rightSub = Paint(subtitlePaint).apply { textAlign = Paint.Align.RIGHT }
+                c.drawText(countLabel, pageWidth - marginX, 60f, rightSub)
+            } else {
+                val smallTitle = Paint(titlePaint).apply { textSize = 15f }
+                c.drawText("$shopName — $categoryTitle", marginX, 34f, smallTitle)
+                val rightSub = Paint(subtitlePaint).apply { textAlign = Paint.Align.RIGHT }
+                c.drawText("${pageIndex + 1} / $totalPages", pageWidth - marginX, 34f, rightSub)
+            }
+
+            val gridTop = headerHeight + 18f
+            val footerTop = pageHeight - 40f
+            val availableHeight = footerTop - gridTop
+            val cardHeight = (availableHeight - (rowGap * (rowsPerPage - 1))) / rowsPerPage
+            val photoHeight = cardHeight - 68f
+
+            val pageItems = items.drop(pageIndex * perPage).take(perPage)
+            pageItems.forEachIndexed { idx, item ->
+                val row = idx / cols
+                val col = idx % cols
+                val left = marginX + col * (cardWidth + colGap)
+                val top = gridTop + row * (cardHeight + rowGap)
+                val cardRect = RectF(left, top, left + cardWidth, top + cardHeight)
+
+                // Card background + border
+                c.drawRoundRect(cardRect, 12f, 12f, cardPaint)
+                c.drawRoundRect(cardRect, 12f, 12f, cardBorderPaint)
+
+                // Photo area (clipped rounded top corners)
+                val imgInset = 8f
+                val imgRect = RectF(left + imgInset, top + imgInset, left + cardWidth - imgInset, top + photoHeight)
+                val imgPath = Path().apply {
+                    addRoundRect(imgRect, 8f, 8f, Path.Direction.CW)
+                }
+                c.save()
+                c.clipPath(imgPath)
+                c.drawRect(imgRect, imagePlaceholderPaint)
+                val bmp = decodeImageBitmap(context, item.primaryImageUri, maxSize = 520)
+                if (bmp != null) {
+                    drawCenterCropBitmap(c, bmp, imgRect, bitmapPaint)
+                    bmp.recycle()
+                }
+                c.restore()
+
+                // Item name (up to 2 wrapped lines) — NO description, NO specs, NO code
+                val textLeft = left + 12f
+                val textWidth = (cardWidth - 24f).toInt().coerceAtLeast(40)
+                val layout = StaticLayout.Builder
+                    .obtain(item.name.trim(), 0, item.name.trim().length, namePaint, textWidth)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setMaxLines(2)
+                    .build()
+                c.save()
+                c.translate(textLeft, top + photoHeight + 8f)
+                layout.draw(c)
+                c.restore()
+
+                // Selling price ONLY — NO purchase price, NO min selling price, NO stock qty
+                val priceY = top + cardHeight - 13f
+                c.drawText(Formatters.formatRupee(item.sellingPrice), textLeft, priceY, pricePaint)
+            }
+
+            // Footer
+            c.drawText(
+                if (isHindi) "$shopName  |  ${shop.phone}" else "$shopName  |  ${shop.phone}",
+                marginX,
+                pageHeight - 16f,
+                footerPaint
+            )
+            c.drawText(
+                "${pageIndex + 1} / $totalPages",
+                pageWidth - marginX,
+                pageHeight - 16f,
+                footerRightPaint
+            )
+
+            pdf.finishPage(page)
+        }
+
+        FileOutputStream(file).use { out -> pdf.writeTo(out) }
+        pdf.close()
         return file
     }
 

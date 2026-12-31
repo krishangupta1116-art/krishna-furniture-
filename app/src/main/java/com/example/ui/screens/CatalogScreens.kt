@@ -642,6 +642,37 @@ fun ProductDetailsScreen(
                     }
                 }
             }
+
+            // Bottom Delete Action so user can easily remove the model while scrolling details
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showDeleteDialog = true },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, StockOutRed.copy(alpha = 0.7f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = StockOutRed),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("details_bottom_delete_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = strings.delete,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (strings.language == AppLanguage.HINDI) "${strings.delete} (यह मॉडल हटाएं)" else "${strings.delete} This Model",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
         }
     }
 
