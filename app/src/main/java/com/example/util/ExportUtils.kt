@@ -1,7 +1,11 @@
 package com.example.util
 
+import android.app.Activity
+import android.content.ClipData
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -17,9 +21,8 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextPaint
+import android.util.Log
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.example.R
 import com.example.data.BillEntity
@@ -332,28 +335,43 @@ object ExportUtils {
      * Decodes a bundled "res:..." drawable or local file path downsampled safely for PDF rendering.
      */
     private fun decodeImageBitmap(context: Context, uri: String, maxSize: Int = 520): Bitmap? = runCatching {
-        if (uri.startsWith("res:") || uri.isBlank()) {
-            val resId = when (uri) {
-                "res:img_hero_showroom" -> R.drawable.img_hero_showroom
-                "res:img_cat_almirah" -> R.drawable.img_cat_almirah
-                "res:img_cat_sofa" -> R.drawable.img_cat_sofa
-                "res:img_cat_bed" -> R.drawable.img_cat_bed
-                "res:ic_kf_logo_fg" -> R.drawable.ic_kf_logo_fg
-                else -> R.drawable.img_hero_showroom
+        when {
+            uri.startsWith("res:") || uri.isBlank() -> {
+                val resId = when (uri) {
+                    "res:img_hero_showroom" -> R.drawable.img_hero_showroom
+                    "res:img_cat_almirah" -> R.drawable.img_cat_almirah
+                    "res:img_cat_sofa" -> R.drawable.img_cat_sofa
+                    "res:img_cat_bed" -> R.drawable.img_cat_bed
+                    "res:ic_kf_logo_fg" -> R.drawable.ic_kf_logo_fg
+                    else -> R.drawable.img_hero_showroom
+                }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeResource(context.resources, resId, bounds)
+                val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxSize, maxSize)
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                BitmapFactory.decodeResource(context.resources, resId, opts)
             }
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeResource(context.resources, resId, bounds)
-            val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxSize, maxSize)
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            BitmapFactory.decodeResource(context.resources, resId, opts)
-        } else {
-            val file = File(uri)
-            if (!file.exists()) return null
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.absolutePath, bounds)
-            val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxSize, maxSize)
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            BitmapFactory.decodeFile(file.absolutePath, opts)
+            uri.startsWith("content://") || uri.startsWith("file://") -> {
+                val parsed = Uri.parse(uri)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(parsed)?.use { input ->
+                    BitmapFactory.decodeStream(input, null, bounds)
+                }
+                val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxSize, maxSize)
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                context.contentResolver.openInputStream(parsed)?.use { input ->
+                    BitmapFactory.decodeStream(input, null, opts)
+                }
+            }
+            else -> {
+                val file = File(uri)
+                if (!file.exists()) return null
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                val sample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxSize, maxSize)
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                BitmapFactory.decodeFile(file.absolutePath, opts)
+            }
         }
     }.getOrNull()
 
@@ -395,12 +413,12 @@ object ExportUtils {
     /**
      * Generates a CUSTOMER-SAFE category catalog PDF.
      *
-     * PRIVACY GUARANTEE: Intentionally renders ONLY:
+     * STRICT PRIVACY GUARANTEE: Renders ONLY:
      *  - Shop header (name, city, phone) & category title
-     *  - For each item: Photo + Item Name + Selling Price (₹)
+     *  - For each item: Large Photo + Selling Price (₹) ONLY
      *
-     * Strictly EXCLUDES: description, minSellingPrice, purchasePrice, availableQty,
-     * minStockAlert, supplier, brand, modelCode, stock status, and margins.
+     * Strictly EXCLUDES: item name, description, minSellingPrice, purchasePrice,
+     * availableQty, minStockAlert, supplier, brand, modelCode, stock status, and margins.
      */
     fun generateCustomerCategoryCatalogPdf(
         context: Context,
@@ -410,7 +428,12 @@ object ExportUtils {
         isHindi: Boolean
     ): File {
         val dir = File(context.filesDir, "catalogs").apply { mkdirs() }
-        val safeName = categoryTitle.replace(Regex("[^A-Za-z0-9_-]"), "_").take(24).ifBlank { "Category" }
+        val safeName = categoryTitle
+            .replace(Regex("[^A-Za-z0-9_-]"), "_")
+            .replace(Regex("_+"), "_")
+            .trim('_')
+            .take(24)
+            .ifBlank { "Category" }
         val file = File(dir, "Catalog_${safeName}_${System.currentTimeMillis()}.pdf")
 
         val pdf = PdfDocument()
@@ -434,6 +457,7 @@ object ExportUtils {
             strokeWidth = 1f
         }
         val imagePlaceholderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E7EFEA") }
+        val pricePillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#EEF4F0") }
         val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -451,14 +475,10 @@ object ExportUtils {
             textAlign = Paint.Align.RIGHT
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#1C231F")
-            textSize = 12f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
         val pricePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#183A29")
-            textSize = 14.5f
+            textSize = 17f
+            textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -492,7 +512,7 @@ object ExportUtils {
                 }
                 val catLabel = if (isHindi) "$categoryTitle — कैटलॉग" else "$categoryTitle — Catalog"
                 c.drawText(catLabel, pageWidth - marginX, 38f, badgePaint)
-                val countLabel = if (isHindi) "${items.size} मॉडल" else "${items.size} Models"
+                val countLabel = if (isHindi) "${items.size} फोटो" else "${items.size} Photos"
                 val rightSub = Paint(subtitlePaint).apply { textAlign = Paint.Align.RIGHT }
                 c.drawText(countLabel, pageWidth - marginX, 60f, rightSub)
             } else {
@@ -506,7 +526,8 @@ object ExportUtils {
             val footerTop = pageHeight - 40f
             val availableHeight = footerTop - gridTop
             val cardHeight = (availableHeight - (rowGap * (rowsPerPage - 1))) / rowsPerPage
-            val photoHeight = cardHeight - 68f
+            val priceBandHeight = 46f
+            val photoBottomOffset = priceBandHeight + 6f
 
             val pageItems = items.drop(pageIndex * perPage).take(perPage)
             pageItems.forEachIndexed { idx, item ->
@@ -517,50 +538,45 @@ object ExportUtils {
                 val cardRect = RectF(left, top, left + cardWidth, top + cardHeight)
 
                 // Card background + border
-                c.drawRoundRect(cardRect, 12f, 12f, cardPaint)
-                c.drawRoundRect(cardRect, 12f, 12f, cardBorderPaint)
+                c.drawRoundRect(cardRect, 14f, 14f, cardPaint)
+                c.drawRoundRect(cardRect, 14f, 14f, cardBorderPaint)
 
-                // Photo area (clipped rounded top corners)
+                // Photo area ONLY (large crisp rounded photo)
                 val imgInset = 8f
-                val imgRect = RectF(left + imgInset, top + imgInset, left + cardWidth - imgInset, top + photoHeight)
+                val imgRect = RectF(
+                    left + imgInset,
+                    top + imgInset,
+                    left + cardWidth - imgInset,
+                    top + cardHeight - photoBottomOffset
+                )
                 val imgPath = Path().apply {
-                    addRoundRect(imgRect, 8f, 8f, Path.Direction.CW)
+                    addRoundRect(imgRect, 10f, 10f, Path.Direction.CW)
                 }
                 c.save()
                 c.clipPath(imgPath)
                 c.drawRect(imgRect, imagePlaceholderPaint)
-                val bmp = decodeImageBitmap(context, item.primaryImageUri, maxSize = 520)
+                val bmp = decodeImageBitmap(context, item.primaryImageUri, maxSize = 600)
                 if (bmp != null) {
                     drawCenterCropBitmap(c, bmp, imgRect, bitmapPaint)
                     bmp.recycle()
                 }
                 c.restore()
 
-                // Item name (up to 2 wrapped lines) — NO description, NO specs, NO code
-                val textLeft = left + 12f
-                val textWidth = (cardWidth - 24f).toInt().coerceAtLeast(40)
-                val layout = StaticLayout.Builder
-                    .obtain(item.name.trim(), 0, item.name.trim().length, namePaint, textWidth)
-                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                    .setMaxLines(2)
-                    .build()
-                c.save()
-                c.translate(textLeft, top + photoHeight + 8f)
-                layout.draw(c)
-                c.restore()
-
-                // Selling price ONLY — NO purchase price, NO min selling price, NO stock qty
-                val priceY = top + cardHeight - 13f
-                c.drawText(Formatters.formatRupee(item.sellingPrice), textLeft, priceY, pricePaint)
+                // Selling Price Pill ONLY — NO name, NO description, NO min price, NO purchase price, NO stock
+                val pillRect = RectF(
+                    left + 14f,
+                    top + cardHeight - priceBandHeight,
+                    left + cardWidth - 14f,
+                    top + cardHeight - 10f
+                )
+                c.drawRoundRect(pillRect, 10f, 10f, pricePillPaint)
+                val priceBaselineY = pillRect.centerY() - ((pricePaint.descent() + pricePaint.ascent()) / 2f)
+                c.drawText(Formatters.formatRupee(item.sellingPrice), pillRect.centerX(), priceBaselineY, pricePaint)
             }
 
             // Footer
-            c.drawText(
-                if (isHindi) "$shopName  |  ${shop.phone}" else "$shopName  |  ${shop.phone}",
-                marginX,
-                pageHeight - 16f,
-                footerPaint
-            )
+            val footerText = listOf(shopName, shop.phone).filter { it.isNotBlank() }.joinToString("  |  ")
+            c.drawText(footerText, marginX, pageHeight - 16f, footerPaint)
             c.drawText(
                 "${pageIndex + 1} / $totalPages",
                 pageWidth - marginX,
@@ -576,52 +592,228 @@ object ExportUtils {
         return file
     }
 
-    /** Shares a PDF/CSV/JSON file via Android Share Sheet (including WhatsApp). */
+    private fun findActivity(context: Context): Activity? {
+        var cur: Context? = context
+        while (cur is ContextWrapper) {
+            if (cur is Activity) return cur
+            cur = cur.baseContext
+        }
+        return null
+    }
+
+    /** Formats Indian phone numbers for WhatsApp (digits only, prepends 91 for 10-digit numbers). */
+    fun normalizeWhatsAppNumber(rawPhone: String): String? {
+        val digits = rawPhone.filter { it.isDigit() }
+        if (digits.length < 10) return null
+        return when {
+            digits.length == 10 -> "91$digits"
+            digits.length == 11 && digits.startsWith("0") -> "91${digits.drop(1)}"
+            else -> digits
+        }
+    }
+
+    /** Finds installed WhatsApp or WhatsApp Business package name. */
+    private fun findWhatsAppPackage(context: Context): String? {
+        val pm = context.packageManager
+        for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+            val installed = runCatching {
+                pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
+            }.getOrNull() ?: runCatching {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(pkg, 0)
+            }.getOrNull()
+            if (installed != null) return pkg
+        }
+        return null
+    }
+
+    /** Builds a clean plain-text bill summary for direct WhatsApp messaging. */
+    fun buildBillSummaryText(shop: ShopProfile, bill: BillEntity, items: List<BillItemEntity>): String {
+        val sb = StringBuilder()
+        sb.appendLine("*${shop.shopName.ifBlank { "Krishna Furniture" }}*")
+        if (shop.city.isNotBlank() || shop.phone.isNotBlank()) {
+            sb.appendLine("${shop.city} ${if (shop.phone.isNotBlank()) "| ${shop.phone}" else ""}".trim())
+        }
+        sb.appendLine("------------------------")
+        sb.appendLine("Bill No: ${bill.billNumber}")
+        sb.appendLine("Date: ${Formatters.formatDateTime(bill.createdAt)}")
+        sb.appendLine("Customer: ${bill.customerName}")
+        if (items.isNotEmpty()) {
+            sb.appendLine("------------------------")
+            items.forEachIndexed { idx, item ->
+                sb.appendLine("${idx + 1}. ${item.itemName} x${item.quantity} = ${Formatters.formatRupee(item.lineTotal)}")
+            }
+        }
+        sb.appendLine("------------------------")
+        if (bill.discountAmount > 0) {
+            sb.appendLine("Discount: -${Formatters.formatRupee(bill.discountAmount)}")
+        }
+        if (bill.gstAmount > 0) {
+            sb.appendLine("GST: ${Formatters.formatRupee(bill.gstAmount)}")
+        }
+        sb.appendLine("*Total: ${Formatters.formatRupee(bill.totalAmount)}*")
+        sb.appendLine("Paid: ${Formatters.formatRupee(bill.paidAmount)} (${bill.paymentMode})")
+        if (bill.remainingBalance > 0.01) {
+            sb.appendLine("*Balance Due: ${Formatters.formatRupee(bill.remainingBalance)}*")
+        }
+        sb.appendLine("------------------------")
+        sb.append("धन्यवाद! / Thank you for shopping with us.")
+        return sb.toString()
+    }
+
+    /**
+     * Shares a Bill PDF directly to the customer's exact WhatsApp number (`bill.customerPhone`).
+     * Falls back cleanly to `https://wa.me/<number>` or standard PDF chooser if needed.
+     */
+    fun shareBillPdfDirectToWhatsApp(
+        context: Context,
+        shop: ShopProfile,
+        bill: BillEntity,
+        items: List<BillItemEntity>,
+        pdfFile: File
+    ) {
+        val launchCtx = findActivity(context) ?: context
+        val waNumber = normalizeWhatsAppNumber(bill.customerPhone)
+        val waPkg = findWhatsAppPackage(context)
+        val summary = buildBillSummaryText(shop, bill, items)
+        val uri = FileProvider.getUriForFile(context, authority(context), pdfFile)
+
+        // 1. Best path: open exact WhatsApp chat with PDF attached via jid
+        if (waNumber != null && waPkg != null) {
+            val directPdfIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_TEXT, summary)
+                putExtra(Intent.EXTRA_SUBJECT, "Bill ${bill.billNumber}")
+                putExtra("jid", "$waNumber@s.whatsapp.net")
+                clipData = ClipData.newRawUri("Bill ${bill.billNumber}", uri)
+                setPackage(waPkg)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (launchCtx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching {
+                context.grantUriPermission(waPkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                launchCtx.startActivity(directPdfIntent)
+                return
+            }.onFailure { err ->
+                Log.w("ExportUtils", "Direct WhatsApp PDF jid share failed, falling back to wa.me", err)
+            }
+        }
+
+        // 2. Reliable direct-number fallback: opens exact customer chat on WhatsApp with bill summary
+        if (waNumber != null) {
+            val waMeUri = Uri.parse("https://wa.me/$waNumber?text=${Uri.encode(summary)}")
+            val waMeIntent = Intent(Intent.ACTION_VIEW, waMeUri).apply {
+                if (waPkg != null) setPackage(waPkg)
+                if (launchCtx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching {
+                launchCtx.startActivity(waMeIntent)
+                return
+            }.onFailure {
+                val browserWaMe = Intent(Intent.ACTION_VIEW, waMeUri).apply {
+                    if (launchCtx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching {
+                    launchCtx.startActivity(browserWaMe)
+                    return
+                }
+            }
+        } else {
+            Toast.makeText(
+                context,
+                "इस बिल में सही मोबाइल नंबर नहीं है — WhatsApp चुनें",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        // 3. Final fallback: share PDF via WhatsApp (if installed) or Android Share Sheet
+        shareFile(context, pdfFile, "application/pdf", "Bill ${bill.billNumber}", waPkg)
+    }
+
+    /** Shares a PDF/CSV/JSON file via Android Share Sheet (including WhatsApp) safely across Android versions. */
     fun shareFile(context: Context, file: File, mimeType: String, title: String, targetPackage: String? = null) {
-        val uri = FileProvider.getUriForFile(context, authority(context), file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
+        if (!file.exists() || file.length() <= 0L) {
+            Toast.makeText(context, "फाइल तैयार नहीं हो सकी", Toast.LENGTH_LONG).show()
+            return
+        }
+        val launchCtx = findActivity(context) ?: context
+        val uri = runCatching {
+            FileProvider.getUriForFile(context, authority(context), file)
+        }.getOrElse { err ->
+            Log.e("ExportUtils", "FileProvider URI failed for ${file.absolutePath}", err)
+            Toast.makeText(context, "Share error: ${err.localizedMessage ?: "FileProvider"}", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        fun buildSendIntent(pkg: String?): Intent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, title)
+            clipData = ClipData.newRawUri(title, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            if (targetPackage != null) {
-                setPackage(targetPackage)
-            }
+            if (pkg != null) setPackage(pkg)
+            if (launchCtx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val chooser = if (targetPackage != null) {
-            intent
+
+        val resolvedPkg = if (targetPackage == "com.whatsapp") {
+            findWhatsAppPackage(context)
         } else {
-            Intent.createChooser(intent, title)
+            targetPackage
         }
+
+        // Grant read URI permission to all matching share targets explicitly
         runCatching {
-            context.startActivity(chooser)
-        }.onFailure {
-            // Fallback to general share sheet if WhatsApp is not installed
-            val fallback = Intent(Intent.ACTION_SEND).apply {
-                type = mimeType
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, title)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val probe = buildSendIntent(null)
+            val targets = context.packageManager.queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY)
+            targets.forEach { info ->
+                context.grantUriPermission(info.activityInfo.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(fallback, title))
+        }
+
+        val started = if (resolvedPkg != null) {
+            runCatching {
+                context.grantUriPermission(resolvedPkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                launchCtx.startActivity(buildSendIntent(resolvedPkg))
+                true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+
+        if (!started) {
+            runCatching {
+                val chooser = Intent.createChooser(buildSendIntent(null), title).apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    if (launchCtx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                launchCtx.startActivity(chooser)
+            }.onFailure { err ->
+                Log.e("ExportUtils", "Share sheet failed to start", err)
+                Toast.makeText(context, "कोई शेयर ऐप उपलब्ध नहीं मिला: ${err.localizedMessage ?: ""}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
     /** Shares plain text (bill summary or design recommendation) via WhatsApp with safe fallback. */
     fun shareTextWhatsApp(context: Context, message: String, chooserTitle: String) {
+        val launchCtx = findActivity(context) ?: context
+        val waPkg = findWhatsAppPackage(context)
         val waIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, message)
-            setPackage("com.whatsapp")
+            if (waPkg != null) setPackage(waPkg)
+            if (launchCtx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching {
-            context.startActivity(waIntent)
+            launchCtx.startActivity(waIntent)
         }.onFailure {
             val generic = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, message)
+                if (launchCtx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(Intent.createChooser(generic, chooserTitle))
+            launchCtx.startActivity(Intent.createChooser(generic, chooserTitle))
         }
     }
 

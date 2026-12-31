@@ -1,6 +1,7 @@
 package com.example
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -82,6 +83,7 @@ import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.ForestGreenLight
 import com.example.ui.theme.KrishnaFurnitureTheme
 import com.example.util.AppLanguage
+import com.example.util.ExportUtils
 import com.example.util.LocalAppStrings
 import com.example.util.configureAppCheck
 import com.example.util.stringsFor
@@ -90,7 +92,9 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private sealed interface AppOverlay {
     data object None : AppOverlay
@@ -607,17 +611,38 @@ private fun KrishnaFurnitureApp(
                                                 onNotify = { vm.notify(it) }
                                             )
 
-                                            1 -> HistoryReportsScreen(
-                                                shop = shop,
-                                                salesHistory = salesHistory,
-                                                bills = bills,
-                                                selectedPeriod = selectedPeriod,
-                                                customRange = customRange,
-                                                reportSummary = reportSummary,
-                                                onSelectPeriod = { vm.selectReportPeriod(it) },
-                                                onSelectCustomRange = { s, e -> vm.setCustomReportRange(s, e) },
-                                                onOpenBill = { overlay = AppOverlay.BillDetail(it) }
-                                            )
+                                            1 -> {
+                                                val ctx = LocalContext.current
+                                                val shareScope = rememberCoroutineScope()
+                                                HistoryReportsScreen(
+                                                    shop = shop,
+                                                    salesHistory = salesHistory,
+                                                    bills = bills,
+                                                    selectedPeriod = selectedPeriod,
+                                                    customRange = customRange,
+                                                    reportSummary = reportSummary,
+                                                    onSelectPeriod = { vm.selectReportPeriod(it) },
+                                                    onSelectCustomRange = { s, e -> vm.setCustomReportRange(s, e) },
+                                                    onOpenBill = { overlay = AppOverlay.BillDetail(it) },
+                                                    onShareBillWhatsApp = { bill ->
+                                                        shareScope.launch {
+                                                            runCatching {
+                                                                val billItems = withContext(Dispatchers.IO) {
+                                                                    vm.getBillItemsOnce(bill.id)
+                                                                }
+                                                                val pdf = withContext(Dispatchers.IO) {
+                                                                    ExportUtils.generateBillPdf(ctx, shop, bill, billItems)
+                                                                }
+                                                                ExportUtils.shareBillPdfDirectToWhatsApp(ctx, shop, bill, billItems, pdf)
+                                                            }.onFailure { err ->
+                                                                val msg = "Bill share error: ${err.localizedMessage ?: "Error"}"
+                                                                Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                                                                vm.notify(msg)
+                                                            }
+                                                        }
+                                                    }
+                                                )
+                                            }
 
                                             2 -> AiDesignsScreen(
                                                 savedDesigns = savedDesigns,

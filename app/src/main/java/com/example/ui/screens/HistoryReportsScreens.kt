@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TableView
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,6 +33,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -58,6 +60,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -97,6 +100,7 @@ fun HistoryReportsScreen(
     onSelectPeriod: (ReportPeriod) -> Unit,
     onSelectCustomRange: (Long, Long) -> Unit,
     onOpenBill: (Long) -> Unit,
+    onShareBillWhatsApp: (BillEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -160,7 +164,7 @@ fun HistoryReportsScreen(
 
         when (selectedTab) {
             0 -> SalesHistoryTab(salesHistory, search, onOpenBill)
-            1 -> BillsHistoryTab(bills, search, onOpenBill)
+            1 -> BillsHistoryTab(bills, search, onOpenBill, onShareBillWhatsApp)
             2 -> ReportsTab(
                 shop = shop,
                 selectedPeriod = selectedPeriod,
@@ -282,9 +286,11 @@ private fun SalesHistoryTab(
 private fun BillsHistoryTab(
     bills: List<BillEntity>,
     query: String,
-    onOpenBill: (Long) -> Unit
+    onOpenBill: (Long) -> Unit,
+    onShareBillWhatsApp: (BillEntity) -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val isHindi = strings.language == com.example.util.AppLanguage.HINDI
     val filtered = remember(bills, query) {
         if (query.isBlank()) bills
         else bills.filter {
@@ -318,40 +324,96 @@ private fun BillsHistoryTab(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(bill.customerName, style = MaterialTheme.typography.titleMedium)
-                            Text("${bill.billNumber} · ${Formatters.formatDate(bill.createdAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (bill.customerPhone.isNotBlank()) {
-                                Text(bill.customerPhone, style = MaterialTheme.typography.labelSmall, color = AntiqueGold)
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(bill.customerName, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${bill.billNumber} · ${Formatters.formatDate(bill.createdAt)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (bill.customerPhone.isNotBlank()) {
+                                    Text(bill.customerPhone, style = MaterialTheme.typography.labelSmall, color = AntiqueGold)
+                                }
+                            }
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    Formatters.formatRupee(bill.totalAmount),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = ForestGreen,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Surface(color = bg, shape = RoundedCornerShape(50)) {
+                                    Text(
+                                        text = if (bill.isCancelled) strings.cancelledBadge else "${bill.paymentMode} · ${bill.paymentStatus}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = fg,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                                if (!bill.isCancelled && bill.remainingBalance > 0) {
+                                    Text(
+                                        "Due: ${Formatters.formatRupee(bill.remainingBalance)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = StockOutRed,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
-                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                Formatters.formatRupee(bill.totalAmount),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = ForestGreen,
-                                fontWeight = FontWeight.Bold
+                                text = if (bill.customerPhone.isNotBlank()) {
+                                    if (isHindi) "नंबर: ${bill.customerPhone}" else "To: ${bill.customerPhone}"
+                                } else {
+                                    if (isHindi) "मोबाइल नंबर सेव नहीं है" else "No phone saved"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
-                            Surface(color = bg, shape = RoundedCornerShape(50)) {
-                                Text(
-                                    text = if (bill.isCancelled) strings.cancelledBadge else "${bill.paymentMode} · ${bill.paymentStatus}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = fg,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Button(
+                                onClick = { onShareBillWhatsApp(bill) },
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF1F8E57),
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .testTag("bill_whatsapp_share_${bill.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Share,
+                                    contentDescription = "WhatsApp",
+                                    modifier = Modifier.size(16.dp)
                                 )
-                            }
-                            if (!bill.isCancelled && bill.remainingBalance > 0) {
+                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    "Due: ${Formatters.formatRupee(bill.remainingBalance)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = StockOutRed,
-                                    fontWeight = FontWeight.Bold
+                                    text = if (isHindi) "WhatsApp भेजें" else "WhatsApp",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
                                 )
                             }
                         }

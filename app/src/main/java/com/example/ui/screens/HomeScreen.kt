@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -96,6 +97,7 @@ import com.example.util.ExportUtils
 import com.example.util.Formatters
 import com.example.util.LocalAppStrings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -469,52 +471,63 @@ fun HomeScreen(
                     modifier = Modifier.testTag("category_sheet_delete_btn")
                 )
 
-                // 3. Share Customer-Safe Catalog PDF (ONLY photos + item names + selling price)
+                // 3. Share Customer-Safe Catalog PDF (ONLY photos + selling price)
                 CategorySheetActionRow(
                     icon = Icons.Default.Share,
                     iconTint = ForestGreen,
                     iconBg = SoftGoldWash,
                     title = if (isHindi) "कस्टमर को शेयर करें (PDF)" else "Share with Customer (PDF)",
                     subtitle = if (isHindi) {
-                        "केवल फोटो व कीमत — डिस्क्रिप्शन, मिनिमम रेट, खरीद रेट और स्टॉक छिपा रहेगा"
+                        "केवल फोटो व कीमत — नाम, डिस्क्रिप्शन, खरीद रेट, मिनिमम रेट व स्टॉक छिपा रहेगा"
                     } else {
-                        "Photos & selling prices only — hides cost, min rate, stock & description"
+                        "Photos & selling prices only — hides name, description, cost, min rate & stock"
                     },
                     leadingBadgeIcon = Icons.Default.Lock,
                     onClick = {
+                        val itemsSnapshot = catItems.toList()
+                        val shopSnapshot = shop
+                        val labelSnapshot = catLabel
+                        val hindiSnapshot = isHindi
                         actionCategory = null
-                        if (catItems.isEmpty()) {
-                            onNotify(
-                                if (isHindi) "इस कैटेगरी में कोई मॉडल नहीं है"
-                                else "No items in this category to share"
-                            )
+                        if (itemsSnapshot.isEmpty()) {
+                            val msg = if (hindiSnapshot) {
+                                "इस कैटेगरी में कोई मॉडल नहीं है — पहले मॉडल जोड़ें"
+                            } else {
+                                "No items in this category to share"
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            onNotify(msg)
                         } else if (!isSharingCatalog) {
                             isSharingCatalog = true
                             scope.launch {
-                                val result = runCatching {
-                                    withContext(Dispatchers.IO) {
+                                try {
+                                    // Let ModalBottomSheet finish dismissing before opening chooser
+                                    delay(180)
+                                    val pdfFile = withContext(Dispatchers.IO) {
                                         ExportUtils.generateCustomerCategoryCatalogPdf(
                                             context = context,
-                                            shop = shop,
-                                            categoryTitle = catLabel,
-                                            items = catItems,
-                                            isHindi = isHindi
+                                            shop = shopSnapshot,
+                                            categoryTitle = labelSnapshot,
+                                            items = itemsSnapshot,
+                                            isHindi = hindiSnapshot
                                         )
                                     }
-                                }
-                                isSharingCatalog = false
-                                result.onSuccess { pdfFile ->
+                                    isSharingCatalog = false
                                     ExportUtils.shareFile(
                                         context = context,
                                         file = pdfFile,
                                         mimeType = "application/pdf",
-                                        title = if (isHindi) "$catLabel कैटलॉग" else "$catLabel Catalog"
+                                        title = if (hindiSnapshot) "$labelSnapshot कैटलॉग" else "$labelSnapshot Catalog"
                                     )
-                                }.onFailure { err ->
-                                    onNotify(
-                                        if (isHindi) "PDF बनाने में समस्या आई: ${err.localizedMessage ?: "Error"}"
-                                        else "Failed to create catalog PDF: ${err.localizedMessage ?: "Error"}"
-                                    )
+                                } catch (err: Throwable) {
+                                    isSharingCatalog = false
+                                    val msg = if (hindiSnapshot) {
+                                        "PDF शेयर करने में समस्या: ${err.localizedMessage ?: "Error"}"
+                                    } else {
+                                        "Failed to share catalog PDF: ${err.localizedMessage ?: "Error"}"
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                    onNotify(msg)
                                 }
                             }
                         }

@@ -688,7 +688,7 @@ fun SavedBillDetailScreen(
                 Button(
                     onClick = {
                         val file = ExportUtils.generateBillPdf(context, shop, bill, items)
-                        ExportUtils.shareFile(context, file, "application/pdf", "Bill ${bill.billNumber}", "com.whatsapp")
+                        ExportUtils.shareBillPdfDirectToWhatsApp(context, shop, bill, items, file)
                     },
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F8E57)),

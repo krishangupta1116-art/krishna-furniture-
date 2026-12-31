@@ -570,6 +570,7 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
     fun observeBill(billId: Long): Flow<BillEntity?> = repository.observeBillById(billId)
     fun observeBillItems(billId: Long): Flow<List<BillItemEntity>> = repository.observeBillItems(billId)
     fun observeBillPayments(billId: Long): Flow<List<PaymentEntity>> = repository.observePaymentsForBill(billId)
+    suspend fun getBillItemsOnce(billId: Long): List<BillItemEntity> = repository.getBillWithItems(billId).second
 
     fun cancelBill(billId: Long, reason: String) {
         viewModelScope.launch {
